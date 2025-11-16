@@ -1,0 +1,31 @@
+# Arquivos Java compilados
+wordcount/classes/
+wordcount/*.jar
+wordcount/*.class
+
+# Logs
+*.log
+
+# Arquivos temporários
+*.tmp
+*.swp
+*~
+
+# Dados de teste gerados
+*.txt
+
+# Resultados de testes
+resultado-*
+output/
+
+# Docker
+.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.iml

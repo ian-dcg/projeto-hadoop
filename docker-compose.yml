@@ -1,0 +1,224 @@
+# ========================================
+# Docker Compose - Cluster Hadoop
+# ========================================
+# Configuração: 1 NameNode + 2 DataNodes
+# Rede: Bridge customizada para comunicação entre containers
+# ========================================
+
+version: '3.8'
+
+# ========================================
+# DEFINIÇÃO DE SERVIÇOS
+# ========================================
+
+services:
+
+  # ========================================
+  # NAMENODE (Master)
+  # ========================================
+  # Responsável por:
+  # - Gerenciar metadados do HDFS (namespace, árvore de diretórios)
+  # - Coordenar operações de leitura/escrita
+  # - Manter informações sobre localização dos blocos
+  # - ResourceManager do YARN (gerenciamento de recursos)
+  # ========================================
+
+  namenode:
+    build: .
+    container_name: hadoop-namenode
+    hostname: namenode
+
+    # Portas expostas para acesso externo
+    ports:
+      - "9870:9870"   # NameNode Web UI - PRINCIPAL INTERFACE DE MONITORAMENTO
+      - "9000:9000"   # NameNode IPC - Comunicação interna HDFS
+      - "8088:8088"   # ResourceManager Web UI - MONITORAMENTO DE JOBS YARN
+      - "19888:19888" # MapReduce JobHistory Server
+
+    # Volumes - persistência de dados e configurações
+    volumes:
+      # Configurações do Hadoop (compartilhadas entre todos os nós)
+      - ./config:/opt/hadoop/etc/hadoop
+
+      # Scripts de inicialização
+      - ./scripts:/scripts
+
+      # Aplicação WordCount
+      - ./wordcount:/wordcount
+
+      # Dados do NameNode (metadados HDFS) - CRÍTICO PARA PERSISTÊNCIA
+      - namenode-data:/hadoop/dfs/name
+
+      # Logs para debug
+      - namenode-logs:/opt/hadoop/logs
+
+    # Variáveis de ambiente específicas do NameNode
+    environment:
+      - CLUSTER_NAME=hadoop-cluster
+      - NODE_TYPE=namenode
+
+    # Comando de inicialização do NameNode
+    command: >
+      bash -c "service ssh start &&
+               chmod +x /scripts/*.sh &&
+               /scripts/start-hadoop.sh namenode"
+
+    # Rede customizada
+    networks:
+      - hadoop-network
+
+    # Health check - verifica se o NameNode está respondendo
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9870"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ========================================
+  # DATANODE 1 (Worker/Slave)
+  # ========================================
+  # Responsável por:
+  # - Armazenar blocos de dados reais
+  # - Reportar status ao NameNode (heartbeat)
+  # - Executar tarefas Map/Reduce via NodeManager
+  # ========================================
+
+  datanode1:
+    build: .
+    container_name: hadoop-datanode1
+    hostname: datanode1
+
+    # Portas expostas (diferentes de datanode2 para evitar conflito)
+    ports:
+      - "9864:9864"   # DataNode Web UI
+      - "8042:8042"   # NodeManager Web UI
+
+    # Volumes
+    volumes:
+      # Configurações compartilhadas
+      - ./config:/opt/hadoop/etc/hadoop
+
+      # Scripts
+      - ./scripts:/scripts
+
+      # Dados do DataNode (blocos HDFS armazenados aqui)
+      - datanode1-data:/hadoop/dfs/data
+
+      # Logs
+      - datanode1-logs:/opt/hadoop/logs
+
+    # Variáveis de ambiente
+    environment:
+      - CLUSTER_NAME=hadoop-cluster
+      - NODE_TYPE=datanode
+
+    # Depende do NameNode estar ativo
+    depends_on:
+      - namenode
+
+    # Comando de inicialização do DataNode
+    command: >
+      bash -c "service ssh start &&
+               chmod +x /scripts/*.sh &&
+               /scripts/start-hadoop.sh datanode"
+
+    # Rede customizada
+    networks:
+      - hadoop-network
+
+    # Health check
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9864"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ========================================
+  # DATANODE 2 (Worker/Slave)
+  # ========================================
+  # Segundo nó worker para replicação e paralelismo
+  # ========================================
+
+  datanode2:
+    build: .
+    container_name: hadoop-datanode2
+    hostname: datanode2
+
+    # Portas diferentes de datanode1
+    ports:
+      - "9865:9864"   # DataNode Web UI (mapeada para 9865 externamente)
+      - "8043:8042"   # NodeManager Web UI (mapeada para 8043 externamente)
+
+    # Volumes
+    volumes:
+      - ./config:/opt/hadoop/etc/hadoop
+      - ./scripts:/scripts
+      - datanode2-data:/hadoop/dfs/data
+      - datanode2-logs:/opt/hadoop/logs
+
+    environment:
+      - CLUSTER_NAME=hadoop-cluster
+      - NODE_TYPE=datanode
+
+    depends_on:
+      - namenode
+
+    command: >
+      bash -c "service ssh start &&
+               chmod +x /scripts/*.sh &&
+               /scripts/start-hadoop.sh datanode"
+
+    networks:
+      - hadoop-network
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9864"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+# ========================================
+# DEFINIÇÃO DE VOLUMES
+# ========================================
+# Volumes nomeados garantem persistência dos dados
+# mesmo após containers serem removidos
+# ========================================
+
+volumes:
+  # NameNode - armazena metadados do HDFS
+  namenode-data:
+    driver: local
+
+  namenode-logs:
+    driver: local
+
+  # DataNode 1 - armazena blocos de dados
+  datanode1-data:
+    driver: local
+
+  datanode1-logs:
+    driver: local
+
+  # DataNode 2 - armazena blocos de dados
+  datanode2-data:
+    driver: local
+
+  datanode2-logs:
+    driver: local
+
+# ========================================
+# DEFINIÇÃO DE REDE
+# ========================================
+# Rede bridge customizada permite:
+# - Resolução DNS automática entre containers (por hostname)
+# - Isolamento do cluster
+# - Comunicação eficiente entre nós
+# ========================================
+
+networks:
+  hadoop-network:
+    driver: bridge
+    name: hadoop-cluster-network

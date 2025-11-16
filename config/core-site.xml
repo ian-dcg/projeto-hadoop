@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+
+<!-- ========================================
+     CORE-SITE.XML - Configurações Globais do Hadoop
+     ========================================
+     Este arquivo contém configurações fundamentais que afetam
+     todos os componentes do Hadoop (HDFS, YARN, MapReduce)
+     ======================================== -->
+
+<configuration>
+
+    <!-- ========================================
+         CONFIGURAÇÃO DO FILESYSTEM PADRÃO (HDFS)
+         ======================================== -->
+
+    <!-- fs.defaultFS: Define o endereço do NameNode
+         - Formato: hdfs://[hostname]:[porta]
+         - Porta 9000: Porta padrão para comunicação RPC do NameNode
+         - TODOS os clientes usarão este endereço para acessar o HDFS
+         - IMPORTANTE: 'namenode' é o hostname definido no docker-compose.yml -->
+    <property>
+        <name>fs.defaultFS</name>
+        <value>hdfs://namenode:9000</value>
+        <description>
+            NameNode URI. Define o sistema de arquivos padrão do Hadoop.
+            Todos os caminhos HDFS serão resolvidos relativamente a este endereço.
+        </description>
+    </property>
+
+    <!-- ========================================
+         DIRETÓRIO TEMPORÁRIO
+         ======================================== -->
+
+    <!-- hadoop.tmp.dir: Diretório base para arquivos temporários
+         - Usado por HDFS e MapReduce para armazenamento temporário
+         - IMPORTANTE: Deve ter permissões adequadas (normalmente 755)
+         - Em produção, considere usar disco separado para melhor performance -->
+    <property>
+        <name>hadoop.tmp.dir</name>
+        <value>/hadoop/tmp</value>
+        <description>
+            Diretório base para outros diretórios temporários.
+            Usado pelo Hadoop para armazenar dados temporários durante operações.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE SEGURANÇA E PROXY
+         ======================================== -->
+
+    <!-- hadoop.http.staticuser.user: Usuário padrão para interface web
+         - Define o usuário usado para acessar interfaces web do Hadoop
+         - Em ambiente de produção, configure autenticação adequada -->
+    <property>
+        <name>hadoop.http.staticuser.user</name>
+        <value>root</value>
+        <description>
+            Usuário padrão para acesso às interfaces web do Hadoop.
+            ATENÇÃO: Em produção, configure autenticação Kerberos adequada.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE PERFORMANCE - I/O
+         ======================================== -->
+
+    <!-- io.file.buffer.size: Tamanho do buffer para operações de I/O
+         - Valor padrão: 4096 bytes (4KB)
+         - Valores maiores melhoram performance em leituras/escritas grandes
+         - 131072 = 128KB (bom balanço entre memória e performance)
+         - EXPERIMENTO: Tente valores como 65536 (64KB) ou 262144 (256KB) -->
+    <property>
+        <name>io.file.buffer.size</name>
+        <value>131072</value>
+        <description>
+            Tamanho do buffer usado para operações de I/O em sequência.
+            Valores maiores melhoram throughput, mas consomem mais memória.
+            Para testes de performance, experimente valores entre 64KB e 512KB.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE COMPRESSÃO
+         ======================================== -->
+
+    <!-- io.compression.codecs: Codecs de compressão disponíveis
+         - GzipCodec: Boa compressão, velocidade média (não splittable)
+         - BZip2Codec: Melhor compressão, mais lento (splittable - bom para MapReduce)
+         - LzoCodec: Compressão rápida (requer instalação adicional)
+         - SnappyCodec: Muito rápido, compressão moderada (ideal para performance) -->
+    <property>
+        <name>io.compression.codecs</name>
+        <value>org.apache.hadoop.io.compress.GzipCodec,org.apache.hadoop.io.compress.DefaultCodec,org.apache.hadoop.io.compress.BZip2Codec,org.apache.hadoop.io.compress.SnappyCodec</value>
+        <description>
+            Lista de codecs de compressão suportados.
+            EXPERIMENTO: Teste diferentes codecs no WordCount para comparar
+            tempo de execução vs. espaço em disco.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE REDE
+         ======================================== -->
+
+    <!-- ipc.client.connect.max.retries: Número de tentativas de conexão
+         - Útil para ambientes com falhas de rede temporárias
+         - Valor padrão: 10
+         - EXPERIMENTO: Reduza para 3 e observe comportamento durante testes de falha -->
+    <property>
+        <name>ipc.client.connect.max.retries</name>
+        <value>10</value>
+        <description>
+            Número máximo de tentativas de reconexão quando cliente não consegue conectar.
+            Importante para tolerância a falhas transitórias de rede.
+        </description>
+    </property>
+
+    <!-- ipc.client.connect.retry.interval: Intervalo entre tentativas (ms)
+         - Intervalo em milissegundos entre tentativas de reconexão
+         - 1000ms = 1 segundo -->
+    <property>
+        <name>ipc.client.connect.retry.interval</name>
+        <value>1000</value>
+        <description>
+            Intervalo em milissegundos entre tentativas de reconexão.
+        </description>
+    </property>
+
+    <!-- ========================================
+         OBSERVAÇÕES PARA EXPERIMENTOS
+         ======================================== -->
+
+    <!--
+    SUGESTÕES DE EXPERIMENTOS PARA O RELATÓRIO:
+
+    1. EXPERIMENTO - BUFFER SIZE:
+       - Testar io.file.buffer.size: 4096, 65536, 131072, 262144
+       - Medir impacto no tempo de execução do WordCount
+       - Documentar uso de memória
+
+    2. EXPERIMENTO - COMPRESSÃO:
+       - Executar WordCount com dados comprimidos (Gzip, Bzip2, Snappy)
+       - Comparar tempo de execução vs. tamanho final dos dados
+       - Verificar CPU usage durante processamento
+
+    3. EXPERIMENTO - TIMEOUT E RETRIES:
+       - Reduzir ipc.client.connect.max.retries para 3
+       - Simular falha de rede (docker network disconnect)
+       - Observar comportamento do cluster e recuperação
+
+    4. EXPERIMENTO - DIRETÓRIO TEMPORÁRIO:
+       - Monitorar crescimento de /hadoop/tmp durante jobs
+       - Testar com diferentes volumes de dados de entrada
+       - Avaliar necessidade de limpeza periódica
+
+    5. EXPERIMENTO - MULTIPLE JOBS:
+       - Executar 2-3 WordCount jobs simultaneamente
+       - Observar competição por recursos
+       - Analisar escalonamento do YARN
+    -->
+
+</configuration>

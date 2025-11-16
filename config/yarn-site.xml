@@ -1,0 +1,453 @@
+<?xml version="1.0"?>
+
+<!-- ========================================
+     YARN-SITE.XML - Configurações do YARN
+     ========================================
+     YARN = Yet Another Resource Negotiator
+     Sistema de gerenciamento de recursos e escalonamento de jobs
+
+     COMPONENTES PRINCIPAIS:
+     - ResourceManager (RM): Coordenador central, aloca recursos
+     - NodeManager (NM): Agente em cada worker, executa containers
+     - ApplicationMaster (AM): Gerencia lifecycle de uma aplicação
+     - Container: Unidade de recursos (CPU + Memória) para executar tarefas
+
+     FLUXO DE EXECUÇÃO:
+     1. Cliente submete job ao ResourceManager
+     2. RM aloca container para ApplicationMaster
+     3. AM requisita containers para map/reduce tasks
+     4. NM executa tasks nos containers alocados
+     ======================================== -->
+
+<configuration>
+
+    <!-- ========================================
+         CONFIGURAÇÃO DO RESOURCEMANAGER
+         ======================================== -->
+
+    <!-- yarn.resourcemanager.hostname: Endereço do ResourceManager
+         - Ponto central de coordenação do YARN
+         - Todos os NodeManagers se conectam a este endereço -->
+    <property>
+        <name>yarn.resourcemanager.hostname</name>
+        <value>namenode</value>
+        <description>
+            Hostname do ResourceManager.
+            No nosso cluster, ResourceManager executa no mesmo container do NameNode.
+            Em clusters maiores, recomenda-se separar RM e NN em máquinas diferentes.
+        </description>
+    </property>
+
+    <!-- yarn.resourcemanager.address: Endereço RPC do ResourceManager
+         - Porta 8032: Comunicação para ApplicationMasters
+         - Usado por AMs para requisitar/liberar containers -->
+    <property>
+        <name>yarn.resourcemanager.address</name>
+        <value>namenode:8032</value>
+        <description>
+            Endereço RPC do ResourceManager para ApplicationMasters.
+        </description>
+    </property>
+
+    <!-- yarn.resourcemanager.scheduler.address: Endereço do Scheduler
+         - Porta 8030: Interface do escalonador
+         - ApplicationMasters usam para negociar recursos -->
+    <property>
+        <name>yarn.resourcemanager.scheduler.address</name>
+        <value>namenode:8030</value>
+        <description>
+            Endereço do scheduler do ResourceManager.
+        </description>
+    </property>
+
+    <!-- yarn.resourcemanager.resource-tracker.address: Endereço Resource Tracker
+         - Porta 8031: NodeManagers se registram aqui
+         - Usado para heartbeats NM -> RM -->
+    <property>
+        <name>yarn.resourcemanager.resource-tracker.address</name>
+        <value>namenode:8031</value>
+        <description>
+            Endereço onde NodeManagers se registram e enviam heartbeats.
+        </description>
+    </property>
+
+    <!-- yarn.resourcemanager.webapp.address: Interface Web do ResourceManager
+         - Porta 8088: PRINCIPAL INTERFACE DE MONITORAMENTO DE JOBS
+         - Mostra: Jobs em execução, completados, filas, recursos -->
+    <property>
+        <name>yarn.resourcemanager.webapp.address</name>
+        <value>namenode:8088</value>
+        <description>
+            Endereço da interface web do ResourceManager.
+            Acesse: http://localhost:8088
+
+            FUNCIONALIDADES:
+            - All Applications: Todos os jobs (running, finished, failed)
+            - Cluster Metrics: Métricas de uso de recursos
+            - Scheduler: Visualização das filas e alocação
+            - Nodes: Status de todos os NodeManagers
+            - Tools: Configurações e logs
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÃO DO NODEMANAGER
+         ======================================== -->
+
+    <!-- yarn.nodemanager.aux-services: Serviços auxiliares do NodeManager
+         - mapreduce_shuffle: Necessário para MapReduce
+         - Shuffle: Transferência de dados entre Map e Reduce phase -->
+    <property>
+        <name>yarn.nodemanager.aux-services</name>
+        <value>mapreduce_shuffle</value>
+        <description>
+            Serviços auxiliares executados pelo NodeManager.
+            mapreduce_shuffle é OBRIGATÓRIO para executar jobs MapReduce.
+            Responsável por transferir dados da fase Map para Reduce.
+        </description>
+    </property>
+
+    <!-- yarn.nodemanager.aux-services.mapreduce_shuffle.class: Classe do shuffle -->
+    <property>
+        <name>yarn.nodemanager.aux-services.mapreduce_shuffle.class</name>
+        <value>org.apache.hadoop.mapred.ShuffleHandler</value>
+        <description>
+            Implementação do serviço de shuffle para MapReduce.
+        </description>
+    </property>
+
+    <!-- yarn.nodemanager.webapp.address: Interface Web do NodeManager
+         - Porta 8042: Web UI de cada NodeManager
+         - Mostra: Containers em execução, logs, recursos usados -->
+    <property>
+        <name>yarn.nodemanager.webapp.address</name>
+        <value>0.0.0.0:8042</value>
+        <description>
+            Endereço da interface web do NodeManager.
+            Acesse: http://localhost:8042 (datanode1) ou http://localhost:8043 (datanode2)
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE MEMÓRIA - NODEMANAGER
+         ======================================== -->
+
+    <!-- yarn.nodemanager.resource.memory-mb: Memória total do NodeManager
+         - Valor: 2048 MB = 2 GB
+         - Define TOTAL de memória que este NodeManager pode alocar para containers
+         - Deve ser menor que memória física da máquina
+         - Em Docker: Limitado pela configuração do container
+
+         IMPORTANTE:
+         - Este é o pool total de memória disponível
+         - Será dividido entre todos os containers neste nó
+         - EXPERIMENTO: Teste 1024, 2048, 4096 -->
+    <property>
+        <name>yarn.nodemanager.resource.memory-mb</name>
+        <value>2048</value>
+        <description>
+            Memória física total (MB) disponível para containers no NodeManager.
+
+            VALORES PARA EXPERIMENTOS:
+            - 1024 (1GB): Recursos limitados, menos containers simultâneos
+            - 2048 (2GB): Configuração atual balanceada
+            - 4096 (4GB): Mais containers, melhor paralelismo
+
+            REGRA GERAL EM PRODUÇÃO:
+            - Use 75-80% da RAM física
+            - Reserve memória para SO e outros serviços
+            - Exemplo: Máquina com 16GB → Configure ~12GB
+        </description>
+    </property>
+
+    <!-- yarn.nodemanager.resource.cpu-vcores: CPUs virtuais disponíveis
+         - Valor: 2 vcores
+         - Define número de CPUs virtuais para containers
+         - Em produção: Geralmente = número de cores físicos
+         - EXPERIMENTO: Teste 1, 2, 4 -->
+    <property>
+        <name>yarn.nodemanager.resource.cpu-vcores</name>
+        <value>2</value>
+        <description>
+            Número de núcleos de CPU virtuais disponíveis para containers.
+
+            IMPACTO:
+            - Mais vcores = Mais containers paralelos
+            - YARN usa para escalonar containers
+            - Em produção: Configure = número de cores físicos da máquina
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE MEMÓRIA - CONTAINERS
+         ======================================== -->
+
+    <!-- yarn.scheduler.minimum-allocation-mb: Memória mínima por container
+         - Valor: 512 MB
+         - Container não pode ter menos que este valor
+         - Requisições menores são arredondadas para este mínimo -->
+    <property>
+        <name>yarn.scheduler.minimum-allocation-mb</name>
+        <value>512</value>
+        <description>
+            Alocação mínima de memória por container (MB).
+            Se aplicação requisitar menos, receberá este mínimo.
+        </description>
+    </property>
+
+    <!-- yarn.scheduler.maximum-allocation-mb: Memória máxima por container
+         - Valor: 2048 MB = 2 GB
+         - Container não pode ter mais que este valor
+         - Deve ser menor ou igual a yarn.nodemanager.resource.memory-mb
+
+         IMPORTANTE PARA WORDCOUNT:
+         - ApplicationMaster precisa de memória
+         - Map tasks precisam de memória
+         - Reduce tasks precisam de memória
+         - Total não pode exceder memory-mb do NodeManager -->
+    <property>
+        <name>yarn.scheduler.maximum-allocation-mb</name>
+        <value>2048</value>
+        <description>
+            Alocação máxima de memória por container (MB).
+
+            RELAÇÃO COM NODEMANAGER:
+            - Deve ser menor ou igual a yarn.nodemanager.resource.memory-mb
+            - Se iguais: 1 container grande OU vários pequenos
+            - Se maximum menor que total: Permite múltiplos containers grandes
+
+            EXPERIMENTO - CONTAINER SIZE vs PARALLELISM:
+            a) maximum-allocation-mb = 2048, nodemanager.memory = 2048
+               → Máximo 1 container de 2GB por vez
+
+            b) maximum-allocation-mb = 1024, nodemanager.memory = 2048
+               → Até 2 containers de 1GB simultaneamente
+               → Mais paralelismo!
+        </description>
+    </property>
+
+    <!-- yarn.scheduler.minimum-allocation-vcores: vCores mínimos por container -->
+    <property>
+        <name>yarn.scheduler.minimum-allocation-vcores</name>
+        <value>1</value>
+        <description>
+            Número mínimo de vcores por container.
+        </description>
+    </property>
+
+    <!-- yarn.scheduler.maximum-allocation-vcores: vCores máximos por container -->
+    <property>
+        <name>yarn.scheduler.maximum-allocation-vcores</name>
+        <value>2</value>
+        <description>
+            Número máximo de vcores por container.
+            Deve ser menor ou igual a yarn.nodemanager.resource.cpu-vcores
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE MEMÓRIA - MAPREDUCE AM
+         ======================================== -->
+
+    <!-- yarn.app.mapreduce.am.resource.mb: Memória do ApplicationMaster
+         - Valor: 1024 MB = 1 GB
+         - ApplicationMaster coordena o job MapReduce
+         - Precisa de memória suficiente para gerenciar tasks
+
+         IMPORTANTE:
+         - Esta memória é SEPARADA dos containers Map/Reduce
+         - Se nodemanager.memory = 2048 e AM = 1024, sobram 1024 para tasks
+         - EXPERIMENTO: Reduza para 512 e observe se jobs grandes falham -->
+    <property>
+        <name>yarn.app.mapreduce.am.resource.mb</name>
+        <value>1024</value>
+        <description>
+            Memória alocada para ApplicationMaster de jobs MapReduce (MB).
+
+            IMPORTANTE:
+            - AM consome recursos do NodeManager
+            - Exemplo: NM tem 2048MB, AM usa 1024MB → Restam 1024MB para tasks
+            - Jobs com muitas tasks precisam de AM com mais memória
+
+            CÁLCULO DE CAPACIDADE:
+            NodeManager memory: 2048 MB
+            - ApplicationMaster: 1024 MB
+            - Sobram para tasks: 1024 MB
+            - Com map.memory = 512: Até 2 map tasks simultâneos por NM
+        </description>
+    </property>
+
+    <!-- yarn.app.mapreduce.am.resource.cpu-vcores: vCores do AM -->
+    <property>
+        <name>yarn.app.mapreduce.am.resource.cpu-vcores</name>
+        <value>1</value>
+        <description>
+            Número de vcores para ApplicationMaster MapReduce.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DO ESCALONADOR (SCHEDULER)
+         ======================================== -->
+
+    <!-- yarn.resourcemanager.scheduler.class: Tipo de escalonador
+         - CapacityScheduler: Escalonador baseado em filas com capacidade
+         - FairScheduler: Escalonamento justo entre aplicações
+         - FifoScheduler: First-in-first-out (simples, não recomendado produção)
+
+         CapacityScheduler (atual):
+         - Organiza recursos em filas hierárquicas
+         - Cada fila tem % garantido de recursos
+         - Permite prioridades e preemption -->
+    <property>
+        <name>yarn.resourcemanager.scheduler.class</name>
+        <value>org.apache.hadoop.yarn.server.resourcemanager.scheduler.capacity.CapacityScheduler</value>
+        <description>
+            Classe do escalonador do YARN.
+
+            OPÇÕES:
+            1. CapacityScheduler (atual): Filas com capacidades garantidas
+            2. FairScheduler: Recursos compartilhados de forma justa
+            3. FifoScheduler: Ordem de chegada (simples demais para produção)
+
+            EXPERIMENTO: Teste FairScheduler e compare comportamento
+            com múltiplos jobs simultâneos.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE LOG AGGREGATION
+         ======================================== -->
+
+    <!-- yarn.log-aggregation-enable: Habilita agregação de logs
+         - true: Logs são coletados e armazenados em HDFS após job terminar
+         - false: Logs permanecem dispersos nos NodeManagers
+         - RECOMENDADO: true para facilitar debug -->
+    <property>
+        <name>yarn.log-aggregation-enable</name>
+        <value>true</value>
+        <description>
+            Habilita agregação de logs de containers no HDFS.
+            Quando job termina, logs são coletados e armazenados centralmente.
+
+            BENEFÍCIOS:
+            - Fácil acesso a logs mesmo após containers terminarem
+            - Logs preservados mesmo se NodeManager cair
+            - Interface web mostra logs agregados
+        </description>
+    </property>
+
+    <!-- yarn.nodemanager.remote-app-log-dir: Diretório de logs no HDFS
+         - Onde logs agregados são armazenados
+         - Acessível via interface web do ResourceManager -->
+    <property>
+        <name>yarn.nodemanager.remote-app-log-dir</name>
+        <value>/tmp/logs</value>
+        <description>
+            Diretório no HDFS onde logs agregados são armazenados.
+        </description>
+    </property>
+
+    <!-- yarn.nodemanager.remote-app-log-dir-suffix: Sufixo do diretório de logs -->
+    <property>
+        <name>yarn.nodemanager.remote-app-log-dir-suffix</name>
+        <value>logs</value>
+        <description>
+            Sufixo adicionado ao diretório de logs.
+            Caminho final: /tmp/logs/{user}/logs/{application_id}
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE VIRTUAL MEMORY
+         ======================================== -->
+
+    <!-- yarn.nodemanager.vmem-check-enabled: Verificação de memória virtual
+         - false: Desabilita check de memória virtual
+         - true: Habilita (pode causar problemas em containers)
+         - Recomendado: false em ambientes Docker -->
+    <property>
+        <name>yarn.nodemanager.vmem-check-enabled</name>
+        <value>false</value>
+        <description>
+            Habilita/desabilita verificação de memória virtual.
+            false = Recomendado para Docker (evita kills inesperados de containers)
+        </description>
+    </property>
+
+    <!-- yarn.nodemanager.pmem-check-enabled: Verificação de memória física -->
+    <property>
+        <name>yarn.nodemanager.pmem-check-enabled</name>
+        <value>true</value>
+        <description>
+            Habilita verificação de uso de memória física.
+            true = NodeManager mata containers que excedem limite de memória
+        </description>
+    </property>
+
+    <!-- ========================================
+         OBSERVAÇÕES PARA EXPERIMENTOS
+         ======================================== -->
+
+    <!--
+    EXPERIMENTOS SUGERIDOS PARA O RELATÓRIO:
+
+    1. EXPERIMENTO - MEMÓRIA DO NODEMANAGER:
+       Configuração base:
+       - yarn.nodemanager.resource.memory-mb = 2048
+       - yarn.app.mapreduce.am.resource.mb = 1024
+       - mapreduce.map.memory.mb = 512
+
+       a) Calcular capacidade:
+          Total: 2048 MB
+          - AM: 1024 MB
+          - Sobra: 1024 MB para tasks
+          - Com 512 MB/task → 2 tasks simultâneos
+
+       b) Testar com memory-mb = 4096:
+          - AM: 1024 MB
+          - Sobra: 3072 MB
+          - Com 512 MB/task → 6 tasks simultâneos
+          - MEDIR: Tempo de execução WordCount
+          - COMPARAR: Mais paralelismo = mais rápido?
+
+    2. EXPERIMENTO - TAMANHO DE CONTAINERS:
+       a) maximum-allocation-mb = 2048 (atual)
+          - Containers grandes, menos paralelismo
+
+       b) maximum-allocation-mb = 1024
+          - Containers médios, mais paralelismo
+          - AJUSTAR TAMBÉM: mapreduce.map.memory.mb e reduce.memory.mb
+
+       c) COMPARAR: Tempo de execução, utilização de recursos
+
+    3. EXPERIMENTO - ESCALONADORES:
+       a) CapacityScheduler (atual):
+          - Executar 2 WordCount jobs simultaneamente
+          - Observar como recursos são divididos
+
+       b) FairScheduler:
+          - Alterar yarn.resourcemanager.scheduler.class
+          - Executar mesmos 2 jobs
+          - COMPARAR: Alocação de recursos, tempo de execução
+
+    4. EXPERIMENTO - VCORES:
+       a) cpu-vcores = 1
+          - Menos paralelismo de CPU
+
+       b) cpu-vcores = 4
+          - Mais paralelismo de CPU
+          - OBSERVAR: Impacto em jobs CPU-intensive
+
+    5. EXPERIMENTO - FALHA DE NODEMANAGER:
+       - Executar WordCount
+       - Durante execução: docker stop hadoop-datanode1
+       - OBSERVAR:
+         * Interface web: Como YARN detecta falha
+         * Comportamento do job: Tasks são re-escalonadas?
+         * Logs: Mensagens de erro e recuperação
+       - docker start hadoop-datanode1
+       - DOCUMENTAR: Tempo de recuperação, impacto no job
+    -->
+
+</configuration>

@@ -1,0 +1,514 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+
+<!-- ========================================
+     MAPRED-SITE.XML - Configurações do MapReduce
+     ========================================
+     MapReduce = Paradigma de programação para processamento paralelo
+
+     CONCEITO MAPREDUCE:
+     1. MAP PHASE: Processa dados de entrada em paralelo, emite pares chave-valor
+     2. SHUFFLE: Agrupa valores pela chave (automático pelo framework)
+     3. REDUCE PHASE: Processa grupos de valores, produz saída final
+
+     EXEMPLO WORDCOUNT:
+     Input: "hello world hello"
+     MAP: (hello,1), (world,1), (hello,1)
+     SHUFFLE: (hello,[1,1]), (world,[1])
+     REDUCE: (hello,2), (world,1)
+     ======================================== -->
+
+<configuration>
+
+    <!-- ========================================
+         FRAMEWORK MAPREDUCE
+         ======================================== -->
+
+    <!-- mapreduce.framework.name: Framework de execução do MapReduce
+         - yarn: Executa MapReduce sobre YARN (recomendado, atual)
+         - local: Executa em modo standalone (apenas testes simples)
+         - classic: MapReduce v1 (deprecated, Hadoop 1.x)
+
+         YARN MODE:
+         - ApplicationMaster gerencia job
+         - Tasks executam em YARN containers
+         - Melhor utilização de recursos
+         - Suporta outros frameworks além de MapReduce (Spark, Tez, etc) -->
+    <property>
+        <name>mapreduce.framework.name</name>
+        <value>yarn</value>
+        <description>
+            Framework de execução do MapReduce.
+            'yarn' = Usa YARN para gerenciar recursos e executar tasks.
+            Configuração padrão para Hadoop 2.x e 3.x.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE MEMÓRIA - MAP TASKS
+         ======================================== -->
+
+    <!-- mapreduce.map.memory.mb: Memória por map task
+         - Valor: 512 MB
+         - Cada map task executa em um container YARN com esta memória
+         - Deve ser >= yarn.scheduler.minimum-allocation-mb
+         - Deve ser <= yarn.scheduler.maximum-allocation-mb
+
+         IMPORTANTE:
+         - Map task = processa 1 bloco HDFS (geralmente)
+         - Com blocksize=128MB, cada map lê ~128MB de dados
+         - Precisa memória suficiente para processar + buffer de saída
+         - EXPERIMENTO: Teste 256, 512, 1024 -->
+    <property>
+        <name>mapreduce.map.memory.mb</name>
+        <value>512</value>
+        <description>
+            Quantidade de memória (MB) alocada para cada map task.
+
+            DIMENSIONAMENTO:
+            - Poucos dados por map: 256-512 MB suficiente
+            - Processamento complexo: 1024+ MB
+            - WORDCOUNT: 512 MB adequado
+
+            CÁLCULO DE PARALELISMO:
+            - NodeManager memory: 2048 MB
+            - ApplicationMaster: 1024 MB
+            - Sobram: 1024 MB
+            - Com map.memory = 512 MB → 2 maps simultâneos por NM
+            - Com 2 DataNodes → 4 maps simultâneos no cluster
+
+            EXPERIMENTO: Reduza para 256 MB e observe mais paralelismo
+        </description>
+    </property>
+
+    <!-- mapreduce.map.java.opts: Opções da JVM para map tasks
+         - Heap size da JVM deve ser < memory.mb
+         - Regra geral: 75-80% do memory.mb
+         - -Xmx384m = 384 MB de heap (75% de 512 MB)
+         - Deixar espaço para overhead do container YARN -->
+    <property>
+        <name>mapreduce.map.java.opts</name>
+        <value>-Xmx384m</value>
+        <description>
+            Opções da JVM para map tasks.
+            -Xmx384m = Heap máximo de 384 MB (75% de 512 MB)
+
+            IMPORTANTE:
+            - Heap deve ser menor que mapreduce.map.memory.mb
+            - Diferença é overhead do container (código nativo, buffers, etc)
+            - Se heap > memory.mb, container pode ser morto por YARN
+
+            AJUSTE PROPORCIONAL:
+            - map.memory.mb = 512 → java.opts = -Xmx384m
+            - map.memory.mb = 1024 → java.opts = -Xmx768m
+            - map.memory.mb = 256 → java.opts = -Xmx192m
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE MEMÓRIA - REDUCE TASKS
+         ======================================== -->
+
+    <!-- mapreduce.reduce.memory.mb: Memória por reduce task
+         - Valor: 512 MB
+         - Reduce geralmente precisa de mais memória que Map
+         - Reduce precisa armazenar dados de TODOS os maps para uma chave
+         - Para jobs grandes, considere 1024+ MB
+
+         COMPORTAMENTO REDUCE:
+         - Recebe dados de TODOS os map tasks (shuffle)
+         - Armazena em memória para processar
+         - Se não couber: spill para disco (degrada performance)
+         - WORDCOUNT: Precisa armazenar contadores de todas as palavras -->
+    <property>
+        <name>mapreduce.reduce.memory.mb</name>
+        <value>512</value>
+        <description>
+            Quantidade de memória (MB) alocada para cada reduce task.
+
+            CONSIDERAÇÕES:
+            - Reduce geralmente consome mais memória que Map
+            - Precisa armazenar dados shuffled de todos os maps
+            - Se insuficiente: spill para disco (LENTO)
+
+            WORDCOUNT:
+            - 512 MB suficiente para arquivos até 1-2 GB
+            - Para arquivos maiores: Aumente para 1024+ MB
+
+            EXPERIMENTO:
+            a) Manter 512 MB: Monitorar se há spills
+            b) Aumentar 1024 MB: Comparar performance
+        </description>
+    </property>
+
+    <!-- mapreduce.reduce.java.opts: Opções JVM para reduce tasks -->
+    <property>
+        <name>mapreduce.reduce.java.opts</name>
+        <value>-Xmx384m</value>
+        <description>
+            Opções da JVM para reduce tasks.
+            -Xmx384m = 75% de 512 MB (seguindo mesma regra do map)
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE CPU
+         ======================================== -->
+
+    <!-- mapreduce.map.cpu.vcores: vCores por map task -->
+    <property>
+        <name>mapreduce.map.cpu.vcores</name>
+        <value>1</value>
+        <description>
+            Número de vcores alocadas para cada map task.
+            1 vcore = Suficiente para WordCount (I/O bound)
+            Para tasks CPU-intensive, considere 2+ vcores
+        </description>
+    </property>
+
+    <!-- mapreduce.reduce.cpu.vcores: vCores por reduce task -->
+    <property>
+        <name>mapreduce.reduce.cpu.vcores</name>
+        <value>1</value>
+        <description>
+            Número de vcores alocadas para cada reduce task.
+        </description>
+    </property>
+
+    <!-- ========================================
+         NÚMERO DE TASKS
+         ======================================== -->
+
+    <!-- mapreduce.job.reduces: Número de reduce tasks
+         - Valor: 2 (temos 2 datanodes)
+         - Padrão: 1
+         - Mais reduces = mais paralelismo na fase reduce
+         - ATENÇÃO: Muitos reduces com poucos dados = overhead desnecessário
+
+         ESCOLHA DO NÚMERO:
+         - Regra geral: 0.95 ou 1.75 × (nodes × vcores)
+         - Com 2 nodes × 2 vcores = 4 → Use 2-4 reduces
+         - WORDCOUNT: 2 reduces adequado -->
+    <property>
+        <name>mapreduce.job.reduces</name>
+        <value>2</value>
+        <description>
+            Número padrão de reduce tasks por job.
+
+            IMPACTO:
+            - Mais reduces = Mais paralelismo + Mais arquivos de saída
+            - Menos reduces = Menos overhead + Menos arquivos
+
+            WORDCOUNT:
+            - 1 reduce: Saída em 1 arquivo (part-r-00000)
+            - 2 reduces: Saída em 2 arquivos (part-r-00000, part-r-00001)
+
+            QUANDO USAR:
+            - 0: Map-only job (sem reduce phase)
+            - 1: Saída única, menos paralelismo
+            - N (N > 1): Múltiplas saídas, mais paralelismo
+
+            EXPERIMENTO:
+            a) reduces = 1: Medir tempo
+            b) reduces = 2: Comparar tempo e arquivos de saída
+            c) reduces = 4: Avaliar se overhead supera benefício
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DO APPLICATIONMASTER
+         ======================================== -->
+
+    <!-- mapreduce.map.maxattempts: Tentativas máximas para map task
+         - Valor: 4 (padrão)
+         - Se map falha 4 vezes, job inteiro falha
+         - TOLERÂNCIA A FALHAS: Hadoop automaticamente tenta re-executar -->
+    <property>
+        <name>mapreduce.map.maxattempts</name>
+        <value>4</value>
+        <description>
+            Número máximo de tentativas para executar map task antes de falhar job.
+            TOLERÂNCIA A FALHAS: Framework tenta re-executar tasks que falham.
+        </description>
+    </property>
+
+    <!-- mapreduce.reduce.maxattempts: Tentativas máximas para reduce task -->
+    <property>
+        <name>mapreduce.reduce.maxattempts</name>
+        <value>4</value>
+        <description>
+            Número máximo de tentativas para executar reduce task.
+        </description>
+    </property>
+
+    <!-- ========================================
+         JOBHISTORY SERVER
+         ======================================== -->
+
+    <!-- mapreduce.jobhistory.address: Endereço do JobHistory Server
+         - Porta 10020: IPC do JobHistory
+         - Armazena histórico de jobs completados
+         - Permite consultar jobs antigos via web UI -->
+    <property>
+        <name>mapreduce.jobhistory.address</name>
+        <value>namenode:10020</value>
+        <description>
+            Endereço RPC do MapReduce JobHistory Server.
+        </description>
+    </property>
+
+    <!-- mapreduce.jobhistory.webapp.address: Interface web JobHistory
+         - Porta 19888: Web UI para histórico de jobs
+         - Mostra: Jobs completados, falhas, estatísticas, contadores -->
+    <property>
+        <name>mapreduce.jobhistory.webapp.address</name>
+        <value>namenode:19888</value>
+        <description>
+            Endereço da interface web do JobHistory Server.
+            Acesse: http://localhost:19888
+
+            FUNCIONALIDADES:
+            - Histórico de jobs (completados e falhados)
+            - Estatísticas detalhadas (tempo por fase, dados processados)
+            - Contadores (records processados, bytes lidos/escritos)
+            - Logs de jobs antigos
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE SHUFFLE
+         ======================================== -->
+
+    <!-- mapreduce.reduce.shuffle.parallelcopies: Cópias paralelas no shuffle
+         - Valor: 5 (padrão)
+         - Número de threads para copiar map outputs
+         - Mais threads = shuffle mais rápido (até certo ponto)
+         - EXPERIMENTO: Teste 10, 20 para arquivos grandes -->
+    <property>
+        <name>mapreduce.reduce.shuffle.parallelcopies</name>
+        <value>5</value>
+        <description>
+            Número de threads paralelas usadas pelo reduce para copiar map outputs.
+            Mais threads = shuffle mais rápido, mas consome mais recursos de rede.
+
+            EXPERIMENTO:
+            a) parallelcopies = 5 (atual)
+            b) parallelcopies = 10: Shuffle mais rápido?
+            c) Medir tempo da fase shuffle no JobHistory
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE COMPRESSÃO DE SAÍDA
+         ======================================== -->
+
+    <!-- mapreduce.output.fileoutputformat.compress: Comprimir saída
+         - false: Saída em texto plano (atual)
+         - true: Saída comprimida
+         - EXPERIMENTO: Habilite e compare tamanho final dos arquivos -->
+    <property>
+        <name>mapreduce.output.fileoutputformat.compress</name>
+        <value>false</value>
+        <description>
+            Habilita compressão da saída do job.
+            false = Saída em texto plano (fácil leitura)
+            true = Saída comprimida (economiza espaço)
+
+            EXPERIMENTO - COMPRESSÃO:
+            1. Executar WordCount com compress = false
+               - Verificar tamanho da saída: hdfs dfs -du -h /output
+
+            2. Executar WordCount com compress = true
+               - Adicionar: mapreduce.output.fileoutputformat.compress.codec
+               - Comparar tamanho final
+               - Medir tempo de execução (compressão adiciona overhead)
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE EXECUÇÃO ESPECULATIVA
+         ======================================== -->
+
+    <!-- mapreduce.map.speculative: Execução especulativa de maps
+         - true: Habilita (padrão)
+         - false: Desabilita
+
+         EXECUÇÃO ESPECULATIVA:
+         - Hadoop detecta tasks "lentas" (stragglers)
+         - Lança cópias duplicadas da mesma task em outros nós
+         - Usa resultado da que terminar primeiro
+         - OBJETIVO: Evitar que 1 task lenta atrase job inteiro
+
+         QUANDO DESABILITAR:
+         - Tasks com efeitos colaterais (escrita em DB externo)
+         - Recursos limitados (não quer duplicação)
+         - EXPERIMENTO: Desabilite e force um DataNode lento -->
+    <property>
+        <name>mapreduce.map.speculative</name>
+        <value>true</value>
+        <description>
+            Habilita execução especulativa de map tasks.
+
+            COMO FUNCIONA:
+            - Framework detecta maps que estão lentos
+            - Lança cópia da task em outro nó
+            - Usa resultado da que terminar primeiro
+
+            BENEFÍCIOS:
+            - Evita stragglers (tasks lentos que atrasam job)
+            - Melhora tempo total de execução
+
+            CUSTOS:
+            - Usa recursos extras (duplicação de tasks)
+            - Pode causar desperdício se detecção for imprecisa
+
+            EXPERIMENTO:
+            a) speculative = true: Observar se há tasks duplicadas
+            b) speculative = false: Comparar tempo quando há nó lento
+        </description>
+    </property>
+
+    <!-- mapreduce.reduce.speculative: Execução especulativa de reduces -->
+    <property>
+        <name>mapreduce.reduce.speculative</name>
+        <value>true</value>
+        <description>
+            Habilita execução especulativa de reduce tasks.
+            Mesmo comportamento do map.speculative.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE ORDENAÇÃO E BUFFER
+         ======================================== -->
+
+    <!-- mapreduce.task.io.sort.mb: Tamanho do buffer de ordenação
+         - Valor: 100 MB (padrão)
+         - Buffer para ordenar saída do map antes de escrever em disco
+         - Maior buffer = menos spills = melhor performance
+         - EXPERIMENTO: Teste 200, 300 -->
+    <property>
+        <name>mapreduce.task.io.sort.mb</name>
+        <value>100</value>
+        <description>
+            Tamanho do buffer de memória (MB) usado para ordenar saída do map.
+
+            COMO FUNCIONA:
+            - Map emite pares chave-valor para buffer em memória
+            - Quando buffer enche (80% por padrão): spill para disco
+            - Dados são ordenados antes de spill
+            - Múltiplos spills são merged ao final
+
+            IMPACTO:
+            - Buffer maior = Menos spills = Menos I/O disco = Mais rápido
+            - Buffer muito grande = Pode exceder memória do container
+
+            EXPERIMENTO:
+            a) io.sort.mb = 100: Contar número de spills (ver counters)
+            b) io.sort.mb = 200: Comparar número de spills e tempo
+        </description>
+    </property>
+
+    <!-- mapreduce.task.io.sort.factor: Fator de merge
+         - Número de streams a fazer merge simultaneamente
+         - Maior = menos passes de merge, mas mais memória -->
+    <property>
+        <name>mapreduce.task.io.sort.factor</name>
+        <value>10</value>
+        <description>
+            Número de streams a fazer merge simultaneamente.
+            Afeta merge de spills da fase map e merge da fase reduce.
+        </description>
+    </property>
+
+    <!-- ========================================
+         OBSERVAÇÕES PARA EXPERIMENTOS
+         ======================================== -->
+
+    <!--
+    EXPERIMENTOS SUGERIDOS PARA O RELATÓRIO:
+
+    1. EXPERIMENTO - MEMÓRIA DE TASKS:
+       Configuração A (atual):
+       - map.memory.mb = 512
+       - reduce.memory.mb = 512
+       - NodeManager memory = 2048
+       - AM = 1024
+       - Capacidade: 2 tasks simultâneos por NM
+
+       Configuração B:
+       - map.memory.mb = 256
+       - reduce.memory.mb = 256
+       - Ajustar java.opts proporcionalmente
+       - Capacidade: 4 tasks simultâneos por NM
+       - COMPARAR: Tempo de execução, utilização de recursos
+
+    2. EXPERIMENTO - NÚMERO DE REDUCES:
+       a) mapreduce.job.reduces = 1
+          - Executar WordCount
+          - RESULTADO: 1 arquivo de saída (part-r-00000)
+          - Medir tempo
+
+       b) mapreduce.job.reduces = 2
+          - Executar WordCount
+          - RESULTADO: 2 arquivos de saída
+          - Comparar tempo
+
+       c) mapreduce.job.reduces = 4
+          - RESULTADO: 4 arquivos de saída
+          - AVALIAR: Overhead compensa?
+
+    3. EXPERIMENTO - EXECUÇÃO ESPECULATIVA:
+       a) Ambos true (atual):
+          - Executar WordCount
+          - Observar interface YARN se há tasks duplicadas
+
+       b) Ambos false:
+          - Durante execução, simular nó lento:
+            docker exec hadoop-datanode1 stress -cpu 4
+          - COMPARAR: Tempo total do job
+
+    4. EXPERIMENTO - COMPRESSÃO:
+       a) compress = false (atual):
+          - Executar WordCount arquivo 1GB
+          - Medir: Tempo, tamanho saída
+
+       b) compress = true, codec = GzipCodec:
+          - Adicionar propriedade mapreduce.output.fileoutputformat.compress.codec
+          - Valor: org.apache.hadoop.io.compress.GzipCodec
+          - COMPARAR: Tempo (+overhead compressão), tamanho saída (menor)
+
+    5. EXPERIMENTO - BUFFER DE ORDENAÇÃO:
+       a) io.sort.mb = 100:
+          - Executar WordCount
+          - Ver counters: "Spilled Records"
+
+       b) io.sort.mb = 200:
+          - Executar WordCount
+          - COMPARAR: Número de spills, tempo da fase map
+
+    6. EXPERIMENTO - TOLERÂNCIA A FALHAS:
+       Cenário 1: Falha durante MAP phase
+       - Executar WordCount (arquivo grande)
+       - Durante maps: docker stop hadoop-datanode1
+       - OBSERVAR:
+         * Tasks em datanode1 falham
+         * AM re-escalona tasks para datanode2
+         * Job completa com sucesso
+       - DOCUMENTAR: Tempo de detecção, re-escalonamento
+
+       Cenário 2: Falha durante REDUCE phase
+       - Executar WordCount
+       - Durante reduces: docker stop hadoop-datanode2
+       - OBSERVAR comportamento similar
+
+    7. EXPERIMENTO - ANÁLISE DE COUNTERS:
+       Após cada execução, analisar counters no JobHistory:
+       - Map input records: Quantos records processados
+       - Spilled Records: Quantos spills ocorreram
+       - CPU time spent (ms): Tempo de CPU
+       - Physical memory (bytes) snapshot: Memória usada
+       - COMPARAR entre diferentes configurações
+    -->
+
+</configuration>

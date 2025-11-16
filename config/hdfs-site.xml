@@ -1,0 +1,338 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+
+<!-- ========================================
+     HDFS-SITE.XML - Configurações do HDFS
+     ========================================
+     Hadoop Distributed File System (HDFS)
+     Sistema de arquivos distribuído do Hadoop
+
+     CONCEITOS IMPORTANTES:
+     - NameNode: Gerencia metadados (namespace, localização de blocos)
+     - DataNode: Armazena blocos de dados reais
+     - Bloco: Unidade básica de armazenamento (padrão: 128MB)
+     - Replicação: Número de cópias de cada bloco (tolerância a falhas)
+     ======================================== -->
+
+<configuration>
+
+    <!-- ========================================
+         DIRETÓRIOS DE ARMAZENAMENTO - NAMENODE
+         ======================================== -->
+
+    <!-- dfs.namenode.name.dir: Onde o NameNode armazena metadados
+         - Contém: Namespace, mapeamento de blocos, árvore de diretórios
+         - CRÍTICO: Perda deste diretório = perda de todo o filesystem
+         - Em produção: Usar múltiplos diretórios em discos separados
+         - BACKUP: Fazer backup regular deste diretório! -->
+    <property>
+        <name>dfs.namenode.name.dir</name>
+        <value>file:///hadoop/dfs/name</value>
+        <description>
+            Diretório onde NameNode armazena metadados do HDFS.
+            Contém informações críticas sobre a estrutura do filesystem.
+            IMPORTANTE: Este é o diretório mais crítico do cluster!
+            Perda = perda de todos os dados (mesmo com DataNodes intactos).
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÃO DE REDE - NAMENODE
+         ======================================== -->
+
+    <!-- dfs.namenode.rpc-bind-host: Interface para RPC do NameNode
+         - 0.0.0.0: Escuta em TODAS as interfaces de rede
+         - IMPORTANTE: Permite DataNodes de outros containers conectarem
+         - Sem isso, NameNode escuta apenas no IP específico do container -->
+    <property>
+        <name>dfs.namenode.rpc-bind-host</name>
+        <value>0.0.0.0</value>
+        <description>
+            Interface de rede onde NameNode escuta conexões RPC.
+            0.0.0.0 = Todas as interfaces (necessário para cluster multi-container).
+        </description>
+    </property>
+
+    <!-- ========================================
+         DIRETÓRIOS DE ARMAZENAMENTO - DATANODE
+         ======================================== -->
+
+    <!-- dfs.datanode.data.dir: Onde os DataNodes armazenam blocos
+         - Contém: Blocos de dados reais dos arquivos
+         - Pode especificar múltiplos diretórios separados por vírgula
+         - Hadoop distribui blocos entre os diretórios automaticamente -->
+    <property>
+        <name>dfs.datanode.data.dir</name>
+        <value>file:///hadoop/dfs/data</value>
+        <description>
+            Diretório(s) onde DataNode armazena blocos de dados.
+            Para melhor performance em produção, use múltiplos discos:
+            file:///disk1/hadoop/data,file:///disk2/hadoop/data
+        </description>
+    </property>
+
+    <!-- ========================================
+         FATOR DE REPLICAÇÃO
+         ======================================== -->
+
+    <!-- dfs.replication: Número de réplicas de cada bloco
+         - Valor: 2 (temos 2 datanodes)
+         - Padrão Hadoop: 3 (recomendado para produção)
+         - Mínimo: 1 (sem tolerância a falhas - NÃO recomendado)
+         - Máximo: número de datanodes disponíveis
+
+         COMPORTAMENTO:
+         - Com replication=2: Cada bloco é armazenado em 2 datanodes diferentes
+         - Se 1 datanode falhar: Dados continuam acessíveis
+         - Hadoop automaticamente recria réplicas perdidas
+
+         EXPERIMENTO: Altere para 1 e observe comportamento ao desligar datanode -->
+    <property>
+        <name>dfs.replication</name>
+        <value>2</value>
+        <description>
+            Fator de replicação padrão para arquivos no HDFS.
+            Define quantas cópias de cada bloco são mantidas.
+
+            VALORES PARA EXPERIMENTOS:
+            - 1: Sem redundância (teste de falha crítica)
+            - 2: Tolerância a 1 falha (configuração atual)
+            - 3: Tolerância a 2 falhas (produção recomendada)
+
+            IMPACTO:
+            - Maior replicação = Maior tolerância a falhas + Maior uso de disco
+            - Menor replicação = Melhor uso de espaço + Menor tolerância a falhas
+        </description>
+    </property>
+
+    <!-- ========================================
+         TAMANHO DO BLOCO
+         ======================================== -->
+
+    <!-- dfs.blocksize: Tamanho padrão dos blocos HDFS
+         - Valor: 134217728 bytes = 128MB (padrão Hadoop 3.x)
+         - Hadoop 2.x padrão: 64MB
+         - Hadoop 1.x padrão: 64MB
+
+         COMO FUNCIONA:
+         - Arquivo de 500MB com blocksize=128MB será dividido em 4 blocos
+         - Blocos: 128MB, 128MB, 128MB, 116MB
+         - Cada bloco é replicado independentemente
+
+         IMPACTO NO MAPREDUCE:
+         - Cada bloco geralmente = 1 map task
+         - Blocos maiores = menos map tasks = menos overhead
+         - Blocos menores = mais paralelismo = melhor para arquivos pequenos
+
+         EXPERIMENTO: Teste 64MB, 128MB, 256MB e compare número de tasks -->
+    <property>
+        <name>dfs.blocksize</name>
+        <value>134217728</value>
+        <description>
+            Tamanho padrão dos blocos HDFS em bytes (128MB).
+
+            VALORES PARA EXPERIMENTOS:
+            - 67108864 (64MB): Mais paralelismo, mais map tasks
+            - 134217728 (128MB): Padrão balanceado (atual)
+            - 268435456 (256MB): Menos map tasks, menos overhead
+
+            QUANDO USAR CADA TAMANHO:
+            - 64MB: Muitos arquivos pequenos/médios
+            - 128MB: Uso geral (recomendado)
+            - 256MB: Arquivos muito grandes (GB+), menos overhead
+
+            OBSERVAÇÃO: Arquivos menores que blocksize ocupam apenas espaço real
+            (um arquivo de 10MB não desperdiça 118MB)
+        </description>
+    </property>
+
+    <!-- ========================================
+         PERMISSÕES E SEGURANÇA
+         ======================================== -->
+
+    <!-- dfs.permissions.enabled: Habilita verificação de permissões
+         - false: Desabilita checagem (útil para desenvolvimento/testes)
+         - true: Habilita (recomendado para produção)
+         - SEGURANÇA: Em produção, sempre usar true com Kerberos -->
+    <property>
+        <name>dfs.permissions.enabled</name>
+        <value>false</value>
+        <description>
+            Habilita/desabilita verificação de permissões no HDFS.
+            false = conveniente para laboratório (todos têm acesso total)
+            true = necessário em produção para segurança
+        </description>
+    </property>
+
+    <!-- ========================================
+         INTERFACE WEB - NAMENODE
+         ======================================== -->
+
+    <!-- dfs.namenode.http-address: Endereço da interface web do NameNode
+         - Porta 9870: Porta padrão (Hadoop 3.x)
+         - Hadoop 2.x usava porta 50070
+         - Interface mostra: Status cluster, arquivos, blocos, DataNodes -->
+    <property>
+        <name>dfs.namenode.http-address</name>
+        <value>namenode:9870</value>
+        <description>
+            Endereço HTTP da interface web do NameNode.
+            Acesse: http://localhost:9870 (mapeado via docker-compose)
+
+            FUNCIONALIDADES DA INTERFACE:
+            - Overview: Status geral do cluster
+            - Datanodes: Lista e status de todos os datanodes
+            - Datanode Volume Failures: Falhas de volume
+            - Browse Directory: Navegar no filesystem HDFS
+            - Logs: Visualizar logs do NameNode
+        </description>
+    </property>
+
+    <!-- ========================================
+         INTERFACE WEB - DATANODE
+         ======================================== -->
+
+    <!-- dfs.datanode.http.address: Endereço da interface web do DataNode
+         - Porta 9864: Porta padrão para DataNode web UI
+         - Mostra: Blocos armazenados, uso de disco, logs -->
+    <property>
+        <name>dfs.datanode.http.address</name>
+        <value>0.0.0.0:9864</value>
+        <description>
+            Endereço HTTP da interface web do DataNode.
+            0.0.0.0 = aceita conexões de qualquer interface de rede.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE HEARTBEAT E TIMEOUTS
+         ======================================== -->
+
+    <!-- dfs.heartbeat.interval: Intervalo de heartbeat DataNode -> NameNode
+         - Valor em segundos
+         - Padrão: 3 segundos
+         - DataNode envia heartbeat para informar que está vivo
+         - EXPERIMENTO: Aumente para 10s e observe detecção de falhas -->
+    <property>
+        <name>dfs.heartbeat.interval</name>
+        <value>3</value>
+        <description>
+            Intervalo em segundos entre heartbeats do DataNode para NameNode.
+            Heartbeat informa que DataNode está vivo e envia informações de status.
+
+            IMPACTO:
+            - Valor menor: Detecção mais rápida de falhas + Mais overhead de rede
+            - Valor maior: Menos overhead + Detecção mais lenta de falhas
+        </description>
+    </property>
+
+    <!-- dfs.namenode.heartbeat.recheck-interval: Intervalo de verificação
+         - Padrão: 300000ms = 5 minutos
+         - NameNode verifica DataNodes que não enviaram heartbeat
+         - Afeta tempo de detecção de nós mortos -->
+    <property>
+        <name>dfs.namenode.heartbeat.recheck-interval</name>
+        <value>300000</value>
+        <description>
+            Intervalo em milissegundos para NameNode verificar DataNodes inativos.
+            EXPERIMENTO: Reduza para 30000 (30s) para detecção rápida de falhas.
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE BLOCOS E REPLICAÇÃO
+         ======================================== -->
+
+    <!-- dfs.namenode.replication.min: Replicação mínima antes de ack
+         - Padrão: 1
+         - Cliente recebe confirmação após esta quantidade de réplicas
+         - SEGURANÇA vs PERFORMANCE trade-off -->
+    <property>
+        <name>dfs.namenode.replication.min</name>
+        <value>1</value>
+        <description>
+            Número mínimo de réplicas antes de retornar sucesso ao cliente.
+            1 = Retorna assim que primeira réplica é escrita
+            2 = Aguarda segunda réplica (mais seguro, mais lento)
+        </description>
+    </property>
+
+    <!-- ========================================
+         CONFIGURAÇÕES DE SAFEMODE
+         ======================================== -->
+
+    <!-- dfs.namenode.safemode.threshold-pct: Threshold para sair do safemode
+         - Padrão: 0.999 (99.9% dos blocos devem estar replicados)
+         - SafeMode: Modo somente-leitura durante inicialização
+         - NameNode entra em safemode ao iniciar para verificar integridade
+         - EXPERIMENTO: Reduza para 0.5 para testes mais rápidos -->
+    <property>
+        <name>dfs.namenode.safemode.threshold-pct</name>
+        <value>0.999f</value>
+        <description>
+            Porcentagem de blocos que devem ser replicados antes de sair do SafeMode.
+            SafeMode = modo proteção durante inicialização (somente leitura).
+
+            QUANDO ACONTECE:
+            - NameNode inicia em SafeMode
+            - Aguarda DataNodes reportarem blocos
+            - Sai quando threshold é atingido
+
+            EXPERIMENTO: Reduza para 0.5 para inicialização mais rápida em testes.
+        </description>
+    </property>
+
+    <!-- ========================================
+         OBSERVAÇÕES PARA EXPERIMENTOS
+         ======================================== -->
+
+    <!--
+    EXPERIMENTOS SUGERIDOS PARA O RELATÓRIO:
+
+    1. EXPERIMENTO - FATOR DE REPLICAÇÃO:
+       a) dfs.replication = 1
+          - Executar WordCount
+          - Parar 1 datanode durante execução
+          - RESULTADO ESPERADO: Falha na leitura de alguns blocos
+          - DOCUMENTAR: Mensagens de erro, comportamento do job
+
+       b) dfs.replication = 2
+          - Executar WordCount
+          - Parar 1 datanode durante execução
+          - RESULTADO ESPERADO: Job continua normalmente
+          - DOCUMENTAR: Tempo de recuperação, redistribuição de tasks
+
+    2. EXPERIMENTO - TAMANHO DE BLOCO:
+       a) dfs.blocksize = 64MB (67108864)
+          - Executar WordCount com arquivo 500MB
+          - RESULTADO: ~8 blocos = ~8 map tasks
+          - Medir tempo de execução
+
+       b) dfs.blocksize = 256MB (268435456)
+          - Executar WordCount com mesmo arquivo
+          - RESULTADO: ~2 blocos = ~2 map tasks
+          - Medir tempo de execução
+          - COMPARAR: Paralelismo vs. overhead
+
+    3. EXPERIMENTO - HEARTBEAT:
+       a) dfs.heartbeat.interval = 10s
+          dfs.namenode.heartbeat.recheck-interval = 30000 (30s)
+          - Parar datanode com docker stop
+          - MEDIR: Quanto tempo NameNode leva para detectar falha
+          - OBSERVAR: Interface web - quando datanode é marcado como "dead"
+
+    4. EXPERIMENTO - SAFEMODE:
+       - Monitorar logs durante inicialização
+       - Documentar quanto tempo cluster fica em SafeMode
+       - Testar dfs.namenode.safemode.threshold-pct = 0.5
+       - COMPARAR: Tempo de inicialização
+
+    5. EXPERIMENTO - UTILIZAÇÃO DE ESPAÇO:
+       - Upload arquivo 1GB com replication=1
+       - Verificar uso de espaço: hdfs dfsadmin -report
+       - Alterar para replication=2: hdfs dfs -setrep -R 2 /
+       - OBSERVAR: Espaço usado dobra
+       - ANALISAR: Trade-off espaço vs. redundância
+    -->
+
+</configuration>
